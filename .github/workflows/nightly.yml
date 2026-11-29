@@ -24,13 +24,25 @@ on:
   workflow_dispatch:
 
 jobs:
-  # Every engine on 8.5, what production runs, at both ends of the dependency
-  # ranges.
+  # Every supported database version on 8.5, what production runs, at both
+  # ends of the dependency ranges: the release gate's two ends of each engine
+  # plus the middle of PostgreSQL's range (16, 17).
   engines:
     name: Engines
     uses: ./.github/workflows/test-run.yml
     with:
-      databases: '["sqlite", "mysql", "mariadb", "pgsql"]'
+      databases: '["sqlite", "mysql80", "mysql", "mariadb1011", "mariadb", "pgsql15", "pgsql16", "pgsql17", "pgsql"]'
+      dependency-versions: '["highest", "lowest"]'
+      php-versions: '["8.5"]'
+
+  # The next LTS/major of each engine, as an early warning that never blocks a
+  # release, the way php-ahead does for PHP: MySQL 9.7 (LTS, 2026-04) and
+  # PostgreSQL 19 (2026-11). They join the supported range at a yearly review.
+  databases-ahead:
+    name: Databases ahead (unsupported, early warning)
+    uses: ./.github/workflows/test-run.yml
+    with:
+      databases: '["mysql97", "pgsql19"]'
       dependency-versions: '["highest", "lowest"]'
       php-versions: '["8.5"]'
 

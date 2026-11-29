@@ -140,7 +140,11 @@ jobs:
     if: github.event_name == 'push'
     uses: ./.github/workflows/test-run.yml
     with:
-      databases: '["sqlite", "mysql", "mariadb", "pgsql"]'
+      # Both ends of each engine's supported range (VERSIONING.md): MySQL 8.0
+      # (deprecated, tested until April 2027) and 8.4, MariaDB 10.11 and 11.8,
+      # PostgreSQL 15 and 18. The middle runs nightly. Names: test-run.yml's
+      # catalogue.
+      databases: '["sqlite", "mysql80", "mysql", "mariadb1011", "mariadb", "pgsql15", "pgsql"]'
       php-versions: '["8.5"]'
 
   main-php:

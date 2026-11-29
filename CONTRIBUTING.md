@@ -194,15 +194,19 @@ positioning, tolerates an abandoned transaction, and defaults foreign keys off (
 turns them on explicitly). The first real-engine run of this suite found eight test-only
 bugs that had been invisible for the life of the project.
 
-Marque is DB-agnostic, and the repo's compose file brings up the same engines CI uses,
-on ports that stay clear of a system database (MySQL 13306, MariaDB 13307, PostgreSQL
-15432):
+Marque is DB-agnostic, and the repo's compose file brings up the same database versions
+CI uses, one service per version, on ports that stay clear of a system database (the
+table is at the top of `docker-compose.yml`). The engine names say the version: `mysql`
+is 8.4 and `mysql80` is 8.0, `mariadb` is 11.8 and `mariadb1011` is 10.11, `pgsql` is 18 and
+`pgsql15`, `pgsql16`, `pgsql17` are the rest of the range.
 
 ```bash
 docker compose up -d
-tools/test-engines                          # every package, all four engines
+tools/test-engines                          # every package, the release-gate set
 tools/test-engines mysql                    # one engine
 tools/test-engines --packages trove pgsql   # one package, one engine
+docker compose --profile ahead up -d        # plus MySQL 9.7 and PostgreSQL 19
+tools/test-engines mysql97 pgsql19          # the early warnings
 ```
 
 **Don't use `composer test` against a real engine.** Composer kills any script after 300

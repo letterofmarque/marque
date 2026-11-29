@@ -5,11 +5,36 @@
 # supported and never once run (job #10616). These are the servers that make
 # that claim checkable locally, and they pin the SAME image versions CI uses —
 # a green local sweep against mysql:9 would say nothing about a matrix gating
-# merges on mysql:8.0.
+# merges on mysql:8.0. tools/test-compose asserts each service's image matches
+# CI's for the engine of the same name.
 #
-#   docker compose up -d        bring them up
-#   docker compose ps           check health
-#   tools/test-engines            run the suite against them
+#   docker compose up -d                    the supported range
+#   docker compose --profile ahead up -d    plus the early-warning versions
+#   docker compose ps                       check health
+#   tools/test-engines                      run the suite (the release gate set)
+#
+# ─── which versions ──────────────────────────────────────────────────────
+#
+# Supported (VERSIONING.md): what current Ubuntu LTS, Debian stable/oldstable
+# and RHEL ship by default, and upstream still supports (surveyed 2026-11-29,
+# Job #387). The release gate runs both ends of each engine; the middle runs
+# nightly. The `ahead` profile is the next LTS/major, run as an early warning
+# that never blocks a release.
+#
+#   engine        version  role
+#   mysql80       8.0      gate, DEPRECATED: tested until April 2027, not recommended (upstream EOL 2026-04-30)
+#   mysql         8.4      gate (LTS to 2032; Ubuntu 26.04, RHEL 10)
+#   mysql97       9.7      early warning (next LTS)          profile: ahead
+#   mariadb1011   10.11    gate (Debian 12, Ubuntu 24.04, RHEL 10)
+#   mariadb       11.8     gate (Debian 13, Ubuntu 26.04)
+#   pgsql15       15       gate (Debian 12)
+#   pgsql16       16       nightly (Ubuntu 24.04, RHEL 10)
+#   pgsql17       17       nightly (Debian 13)
+#   pgsql         18       gate (Ubuntu 26.04)
+#   pgsql19       19       early warning                     profile: ahead
+#
+# Service names are tools/test-engines' engine names, so a run names the
+# container it uses.
 #
 # ─── ports ───────────────────────────────────────────────────────────────
 #
@@ -22,10 +47,10 @@
 # the same table. tools/test-compose asserts the two agree, because a
 # disagreement is invisible: the runner just talks to the wrong server.
 #
-#   13306  mysql       (system MySQL keeps 3306)
-#   13307  mariadb
-#   15432  postgres 17
-#   15433  postgres 16
+#   13306  mysql (8.4)      13316  mysql80      13326  mysql97
+#   13307  mariadb (11.8)   13317  mariadb1011
+#   15432  pgsql (18)       15435  pgsql15      15433  pgsql16
+#   15434  pgsql17          15439  pgsql19
 #
 # ─── credentials ─────────────────────────────────────────────────────────
 #
@@ -33,104 +58,149 @@
 # package's tests/TestCase.php. These are throwaway test databases on a
 # loopback-bound port; there is nothing here worth protecting.
 
+x-mysql: &mysql
+  environment:
+    MYSQL_ROOT_PASSWORD: marque
+    MYSQL_DATABASE: marque_test
+    MYSQL_USER: marque
+    MYSQL_PASSWORD: marque
+  healthcheck:
+    # Nothing may start against a database still booting. MySQL in
+    # particular accepts TCP connections well before it will answer a query,
+    # which produces a connection error that reads like a broken test.
+    test: ["CMD", "mysqladmin", "ping", "--silent"]
+    interval: 5s
+    timeout: 5s
+    retries: 20
+    start_period: 30s
+  tmpfs:
+    # The data is thrown away between runs anyway, and tmpfs removes the
+    # disk I/O that dominates a real-engine sweep — bloodhound does real DDL
+    # per test and takes ~670s on MySQL.
+    - /var/lib/mysql
+  volumes:
+    # Grants `marque` rights over marque_test_%, so the parallel runner can
+    # give each worker its own database. Without it CREATE DATABASE fails
+    # with ERROR 1044 — see the script for why Postgres needs no equivalent.
+    # Init scripts run only when the data directory is empty, and tmpfs means
+    # that is every start.
+    - ./docker/mysql-init:/docker-entrypoint-initdb.d:ro
+  # No server options: CI's service runs the image's defaults, and a local
+  # pass has to mean the same thing as a CI pass. (The old
+  # --default-authentication-plugin was removed in MySQL 8.4; caching_sha2 is
+  # the default on every version here anyway.)
+
+x-mariadb: &mariadb
+  # A distinct target, not a MySQL alias. Laravel ships its own
+  # MariaDbConnection, connector and grammar, and the two diverge on JSON
+  # storage (native binary in MySQL 8, a LONGTEXT alias with a CHECK
+  # constraint here), index length limits and RETURNING support.
+  environment:
+    MARIADB_ROOT_PASSWORD: marque
+    MARIADB_DATABASE: marque_test
+    MARIADB_USER: marque
+    MARIADB_PASSWORD: marque
+  healthcheck:
+    test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+    interval: 5s
+    timeout: 5s
+    retries: 20
+    start_period: 20s
+  tmpfs:
+    - /var/lib/mysql
+  volumes:
+    # Same grant, same reason as mysql above — MariaDB inherits the official
+    # image's "MYSQL_USER owns MYSQL_DATABASE only" behaviour unchanged.
+    - ./docker/mysql-init:/docker-entrypoint-initdb.d:ro
+
+x-pgsql: &pgsql
+  environment:
+    POSTGRES_DB: marque_test
+    POSTGRES_USER: marque
+    POSTGRES_PASSWORD: marque
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U marque -d marque_test"]
+    interval: 5s
+    timeout: 5s
+    retries: 20
+    start_period: 10s
+  tmpfs:
+    # The images disagree about where the data lives, so 18 and later
+    # override this. Before 18 it's /var/lib/postgresql/data, and those images
+    # declare a VOLUME there that sits on top of a tmpfs at the parent, so the
+    # tmpfs has to be on .../data itself or 15 to 17 silently write to disk
+    # (seen 2026-11-29).
+    - /var/lib/postgresql/data
+
 services:
-  mysql:
+  mysql80:
+    <<: *mysql
     image: mysql:8.0
-    environment:
-      MYSQL_ROOT_PASSWORD: marque
-      MYSQL_DATABASE: marque_test
-      MYSQL_USER: marque
-      MYSQL_PASSWORD: marque
     ports:
       # Loopback only. Nothing off this machine has any business reaching a
       # test database with a password of "marque".
+      - "127.0.0.1:13316:3306"
+
+  mysql:
+    <<: *mysql
+    image: mysql:8.4
+    ports:
       - "127.0.0.1:13306:3306"
-    healthcheck:
-      # Nothing may start against a database still booting. MySQL in
-      # particular accepts TCP connections well before it will answer a query,
-      # which produces a connection error that reads like a broken test.
-      test: ["CMD", "mysqladmin", "ping", "--silent"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-      start_period: 30s
-    tmpfs:
-      # The data is thrown away between runs anyway, and tmpfs removes the
-      # disk I/O that dominates a real-engine sweep — bloodhound does real DDL
-      # per test and takes ~670s on MySQL.
-      - /var/lib/mysql
-    volumes:
-      # Grants `marque` rights over marque_test_%, so the parallel runner can
-      # give each worker its own database. Without it CREATE DATABASE fails
-      # with ERROR 1044 — see the script for why Postgres needs no equivalent.
-      # Init scripts run only when the data directory is empty, and tmpfs means
-      # that is every start.
-      - ./docker/mysql-init:/docker-entrypoint-initdb.d:ro
-    command:
-      # Matching CI's defaults rather than tuning for speed: a local pass has
-      # to mean the same thing as a CI pass.
-      - --default-authentication-plugin=caching_sha2_password
+
+  mysql97:
+    <<: *mysql
+    image: mysql:9.7
+    profiles: [ahead]
+    ports:
+      - "127.0.0.1:13326:3306"
+
+  mariadb1011:
+    <<: *mariadb
+    image: mariadb:10.11
+    ports:
+      - "127.0.0.1:13317:3306"
 
   mariadb:
-    # A distinct target, not a MySQL alias. Laravel ships its own
-    # MariaDbConnection, connector and grammar, and the two diverge on JSON
-    # storage (native binary in MySQL 8, a LONGTEXT alias with a CHECK
-    # constraint here), index length limits and RETURNING support.
-    image: mariadb:11
-    environment:
-      MARIADB_ROOT_PASSWORD: marque
-      MARIADB_DATABASE: marque_test
-      MARIADB_USER: marque
-      MARIADB_PASSWORD: marque
+    <<: *mariadb
+    image: mariadb:11.8
     ports:
       - "127.0.0.1:13307:3306"
-    healthcheck:
-      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-      start_period: 20s
-    tmpfs:
-      - /var/lib/mysql
-    volumes:
-      # Same grant, same reason as mysql above — MariaDB inherits the official
-      # image's "MYSQL_USER owns MYSQL_DATABASE only" behaviour unchanged.
-      - ./docker/mysql-init:/docker-entrypoint-initdb.d:ro
 
-  postgres:
-    image: postgres:17
-    environment:
-      POSTGRES_DB: marque_test
-      POSTGRES_USER: marque
-      POSTGRES_PASSWORD: marque
+  pgsql15:
+    <<: *pgsql
+    image: postgres:15
     ports:
-      - "127.0.0.1:15432:5432"
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U marque -d marque_test"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-      start_period: 10s
-    tmpfs:
-      - /var/lib/postgresql/data
+      - "127.0.0.1:15435:5432"
 
-  postgres16:
-    # The second major exists so "PostgreSQL is supported" is a testable claim
-    # rather than an assertion about whichever version happens to be installed.
-    # docs/product.md names PostgreSQL with no floor, and CI pins 17 only — so
-    # without this, nothing anywhere exercises an older major.
+  pgsql16:
+    <<: *pgsql
     image: postgres:16
-    environment:
-      POSTGRES_DB: marque_test
-      POSTGRES_USER: marque
-      POSTGRES_PASSWORD: marque
     ports:
       - "127.0.0.1:15433:5432"
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U marque -d marque_test"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-      start_period: 10s
+
+  pgsql17:
+    <<: *pgsql
+    image: postgres:17
+    ports:
+      - "127.0.0.1:15434:5432"
+
+  pgsql:
+    <<: *pgsql
+    image: postgres:18
+    # From 18 the data lives in /var/lib/postgresql/<major>/docker, and the
+    # image refuses to start if .../data is a mount at all.
     tmpfs:
-      - /var/lib/postgresql/data
+      - /var/lib/postgresql
+    ports:
+      - "127.0.0.1:15432:5432"
+
+  pgsql19:
+    <<: *pgsql
+    image: postgres:19
+    # From 18 the data lives in /var/lib/postgresql/<major>/docker, and the
+    # image refuses to start if .../data is a mount at all.
+    tmpfs:
+      - /var/lib/postgresql
+    profiles: [ahead]
+    ports:
+      - "127.0.0.1:15439:5432"

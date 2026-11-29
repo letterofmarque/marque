@@ -40,7 +40,7 @@ Built by [Letter Of Marque Software](https://lom.software).
   `php artisan bloodhound:check-redis`.
 - PHP 8.3+
 - Laravel 13+
-- A database — PostgreSQL, MySQL, MariaDB or SQLite (3.33+ for bloodhound)
+- A database — MySQL 8.4 (8.0 is deprecated), MariaDB 10.11 or 11.8, PostgreSQL 15 to 18, or SQLite (3.33+ for bloodhound). See [VERSIONING.md](VERSIONING.md#which-database-versions-are-supported)
 
 Redis is not optional and not a cache you can swap out. Peer storage uses Redis sets,
 hashes and atomic counters directly; pointing `CACHE_STORE` elsewhere does not degrade

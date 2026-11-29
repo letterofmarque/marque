@@ -2,9 +2,10 @@
 #
 # Run the full suite against one or more database engines.
 #
-#   tools/test-engines                    # all four
-#   tools/test-engines mysql              # just one
-#   tools/test-engines sqlite pgsql       # a subset
+#   tools/test-engines                    # the release-gate set (both ends of each engine)
+#   tools/test-engines mysql              # just one (mysql is 8.4; mysql80 is 8.0)
+#   tools/test-engines pgsql16 pgsql17    # the middle of the range, run nightly in CI
+#   tools/test-engines mysql97 pgsql19    # early warnings (docker compose --profile ahead up -d)
 #   tools/test-engines --packages trove,skipper mysql
 #   tools/test-engines --workers 1        # force serial (debugging)
 #   tools/test-engines --php 8.6 sqlite   # under another PHP (php8.6 on PATH)
@@ -177,7 +178,10 @@ acquire_lock() {
 
 acquire_lock
 
-ALL_ENGINES=(sqlite mysql mariadb pgsql)
+# The release-gate set: both ends of each engine's supported range (VERSIONING.md,
+# docker-compose.yml). The rest of the range (pgsql16, pgsql17) and the
+# early-warning versions (mysql97, pgsql19) run when named.
+ALL_ENGINES=(sqlite mysql80 mysql mariadb1011 mariadb pgsql15 pgsql)
 PACKAGES=""
 ENGINES=()
 
@@ -241,25 +245,39 @@ fi
 # be asserted rather than trusted, because a disagreement is invisible — the
 # runner simply connects to the wrong server and reports whatever it finds.
 declare -A ENGINE_PORT=(
+    [mysql80]=13316
     [mysql]=13306
+    [mysql97]=13326
+    [mariadb1011]=13317
     [mariadb]=13307
-    [pgsql]=15432
+    [pgsql15]=15435
     [pgsql16]=15433
+    [pgsql17]=15434
+    [pgsql]=15432
+    [pgsql19]=15439
 )
 
 # The compose service behind each engine, for `docker compose up` and for
 # reading health.
-declare -A ENGINE_SERVICE=(
-    [mysql]=mysql
-    [mariadb]=mariadb
-    [pgsql]=postgres
-    [pgsql16]=postgres16
-)
+# The compose service behind each engine, for `docker compose up` and for
+# reading health. Named the same, since 2026-11-29 (Job #387).
+declare -A ENGINE_SERVICE=()
+for _engine in "${!ENGINE_PORT[@]}"; do ENGINE_SERVICE[$_engine]=$_engine; done
 
-# pgsql16 uses Laravel's pgsql driver; only the server version differs.
+for _engine in "${ENGINES[@]}"; do
+    if [[ "$_engine" != sqlite && -z "${ENGINE_PORT[$_engine]:-}" ]]; then
+        echo "unknown engine: $_engine (known: sqlite ${!ENGINE_PORT[*]})" >&2
+        exit 2
+    fi
+done
+
+# The Laravel driver behind an engine name: a versioned name (mysql80,
+# pgsql15, ...) uses its engine's driver; only the server version differs.
 driver_for() {
     case "$1" in
-        pgsql16) echo pgsql ;;
+        mysql*) echo mysql ;;
+        mariadb*) echo mariadb ;;
+        pgsql*) echo pgsql ;;
         *) echo "$1" ;;
     esac
 }
@@ -280,9 +298,10 @@ engine_env() {
     # isolation as the SQL databases, for the same reason (Job #141).
     local redis="REDIS_DB=${db##*_}"
 
-    case "$engine" in
+    case "$(driver_for "$engine")" in
         sqlite)  echo "DB_CONNECTION=sqlite $redis" ;;
-        mysql|mariadb|pgsql|pgsql16)
+        mysql|mariadb|pgsql)
+            [[ -n "$port" ]] || { echo "unknown engine: $engine" >&2; return 1; }
             echo "DB_CONNECTION=$(driver_for "$engine") DB_PORT=$port DB_DATABASE=$db $redis" ;;
         *) echo "unknown engine: $engine" >&2; return 1 ;;
     esac
@@ -299,12 +318,12 @@ engine_env() {
 reset_db() {
     local engine="$1" db="$2" err
 
-    case "$engine" in
+    case "$(driver_for "$engine")" in
         sqlite) return 0 ;;
         mysql|mariadb)
                  err=$(mysql -h127.0.0.1 -P"${ENGINE_PORT[$engine]}" -umarque -pmarque \
                    -e "DROP DATABASE IF EXISTS \`$db\`; CREATE DATABASE \`$db\`;" 2>&1) ;;
-        pgsql|pgsql16)
+        pgsql)
                  err=$(PGPASSWORD=marque psql -h 127.0.0.1 -p "${ENGINE_PORT[$engine]}" -U marque -d postgres -q \
                    -c "DROP DATABASE IF EXISTS \"$db\"" \
                    -c "CREATE DATABASE \"$db\"" 2>&1) ;;
@@ -324,12 +343,12 @@ reset_db() {
 # leave 4 databases per engine lying around for the next person to wonder about.
 drop_db() {
     local engine="$1" db="$2"
-    case "$engine" in
+    case "$(driver_for "$engine")" in
         sqlite) return 0 ;;
         mysql|mariadb)
             mysql -h127.0.0.1 -P"${ENGINE_PORT[$engine]}" -umarque -pmarque \
                 -e "DROP DATABASE IF EXISTS \`$db\`;" >/dev/null 2>&1 ;;
-        pgsql|pgsql16)
+        pgsql)
             PGPASSWORD=marque psql -h 127.0.0.1 -p "${ENGINE_PORT[$engine]}" -U marque -d postgres -q \
                 -c "DROP DATABASE IF EXISTS \"$db\"" >/dev/null 2>&1 ;;
     esac
@@ -339,11 +358,11 @@ drop_db() {
 # Fail fast and clearly if an engine is not actually reachable, rather than
 # letting every package fail one at a time with a connection error.
 check_engine() {
-    case "$1" in
+    case "$(driver_for "$1")" in
         sqlite) return 0 ;;
         mysql|mariadb)
             mysql -h127.0.0.1 -P"${ENGINE_PORT[$1]}" -umarque -pmarque -e 'SELECT 1' >/dev/null 2>&1 ;;
-        pgsql|pgsql16)
+        pgsql)
             PGPASSWORD=marque psql -h 127.0.0.1 -p "${ENGINE_PORT[$1]}" -U marque -d postgres \
                 -c 'SELECT 1' >/dev/null 2>&1 ;;
     esac
@@ -355,8 +374,8 @@ check_engine() {
 # exactly what to do about it.
 check_worker_grant() {
     local engine="$1" probe="marque_test_probe" err
-    case "$engine" in
-        sqlite|pgsql|pgsql16) return 0 ;;
+    case "$(driver_for "$engine")" in
+        sqlite|pgsql) return 0 ;;
     esac
 
     err=$(mysql -h127.0.0.1 -P"${ENGINE_PORT[$engine]}" -umarque -pmarque \

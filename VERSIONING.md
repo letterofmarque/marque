@@ -148,6 +148,29 @@ range. A new PHP version comes out every November, and the supported range is re
 once a year, around August or September, when we move to the next Laravel major. By then
 the new version has been out for most of a year.
 
+### Which database versions are supported
+
+| Engine | Supported | Early warning (not supported) |
+|---|---|---|
+| MySQL | 8.4; 8.0 is **deprecated** (tested until April 2027, not recommended) | 9.7 |
+| MariaDB | 10.11, 11.8 | |
+| PostgreSQL | 15, 16, 17, 18 | 19 |
+| SQLite | 3.33 or later (bloodhound needs `UPDATE ... FROM`) | |
+
+**Supported means tested before every release.** Both ends of each engine's range (MySQL
+8.0 and 8.4, MariaDB 10.11 and 11.8, PostgreSQL 15 and 18) run on every push, and the whole
+range runs nightly. The range is what the main server distros ship by default and their
+upstreams still support: Ubuntu 24.04 and 26.04 LTS, Debian 12 and 13, and RHEL 9 and 10
+(with AlmaLinux and Rocky).
+
+**MySQL 8.0 is on its way out.** Oracle stopped supporting it on 30 April 2026, but it's
+still the default on Ubuntu 24.04 and RHEL 9, so it stays tested until April 2027 and is
+then dropped. Run 8.4 if you can.
+
+**The next version of an engine runs nightly as an early warning** (MySQL 9.7, PostgreSQL
+19). A problem that only shows there doesn't block a release, and you're on your own on
+it until it joins the supported range at a yearly review.
+
 ### Why the PHP floor is 8.3, and what it costs
 
 Marque required PHP 8.4 from [3.0](docs/releases/3.0.md) until

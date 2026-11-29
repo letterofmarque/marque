@@ -51,47 +51,79 @@ fi
 #
 # The reason the stack exists. If local runs mysql:9 while CI runs mysql:8.0,
 # a green local sweep says nothing about the matrix that gates merges.
-
+#
+# CI keeps one catalogue, engine name -> driver and image, as an input default
+# in test-run.yml (a job's services can read inputs, not env). Every engine
+# there except sqlite must be a compose service of the same name running the
+# same image, and every compose service must be in the catalogue. Before
+# 2026-11-29 this read one quoted image per engine out of the services'
+# conditional expressions; versioned engines (Job #387) replaced that.
 printf '\n\033[1mImage versions match CI\033[0m\n'
 
-# CI declares its images inside a conditional expression, so that only the
-# database a job actually tests against gets a container:
-#
-#   image: ${{ matrix.database == 'mysql' && 'mysql:8.0' || '' }}
-#
-# The version is the quoted <engine>:<version> inside it. Matching that rather
-# than a bare `image: mysql:8.0` line, because the bare form stopped existing
-# when the services became conditional (job #10715) and this check silently
-# reported "could not read CI's image" for all three engines.
-ci_image() {
-    grep -oE "'$1:[0-9.]+'" .github/workflows/test-run.yml | head -1 | tr -d "'"
+# The full stack, early-warning profile included, as JSON.
+compose_json() {
+    docker compose -f "$COMPOSE" --profile ahead config --format json 2>/dev/null
 }
 
-compose_image() {
-    grep -oE "image: $1:[0-9.]+" "$COMPOSE" | head -1 | awk '{print $2}'
-}
+# A crash in the check prints nothing and would pass, so it must say "done".
+checked=false
+while IFS=$'\t' read -r status message; do
+    case "$status" in
+        ok) pass "$message" ;;
+        done) checked=true ;;
+        *) fail "$message" ;;
+    esac
+done < <(compose_json | python3 -c '
+import json, sys, yaml
+compose = json.load(sys.stdin)["services"]
+wf = yaml.safe_load(open(".github/workflows/test-run.yml"))
+inputs = wf[True]["workflow_call"]["inputs"]
+catalogue = json.loads(inputs["catalogue"]["default"])
+for name, entry in catalogue.items():
+    if entry["engine"] == "sqlite":
+        continue
+    svc = compose.get(name)
+    if svc is None:
+        print(f"bad\t{name}: in CI\x27s catalogue but no compose service of that name")
+    elif svc.get("image") != entry["image"]:
+        have, want = svc.get("image"), entry["image"]
+        print(f"bad\t{name}: compose has {have}, CI has {want}")
+    else:
+        want = entry["image"]
+        print(f"ok\t{name}: {want} matches CI")
+print("done\tcatalogue checked")
+for name in compose:
+    if name not in catalogue:
+        print(f"bad\t{name}: a compose service CI\x27s catalogue doesn\x27t know")
+' 2>&1)
+$checked || fail "the compose-vs-CI image check didn't run to the end (see above)"
 
-for engine in mysql mariadb postgres; do
-    ci="$(ci_image "$engine")"
-    local_image="$(compose_image "$engine")"
-
-    if [[ -z "$ci" ]]; then
-        fail "$engine: could not read CI's image"
-    elif [[ "$ci" == "$local_image" ]]; then
-        pass "$engine: $local_image matches CI"
-    else
-        fail "$engine: compose has '$local_image', CI has '$ci'"
-    fi
-done
-
-# The second Postgres major exists so "PostgreSQL is supported" is testable
-# rather than asserted — the same unverified-claim trap MariaDB fell into
-# (job #10616), where it was documented as supported and had never been run.
-if grep -qE 'image: postgres:16' "$COMPOSE"; then
-    pass 'a second Postgres major is declared'
-else
-    fail 'no postgres:16 — the version range is untested'
-fi
+# Every engine name a CI caller asks for must be in the catalogue, or the job
+# starts no database and reports a connection error.
+checked=false
+while IFS=$'\t' read -r status message; do
+    case "$status" in
+        ok) pass "$message" ;;
+        done) checked=true ;;
+        *) fail "$message" ;;
+    esac
+done < <(python3 -c '
+import json, yaml
+wf = yaml.safe_load(open(".github/workflows/test-run.yml"))
+catalogue = json.loads(wf[True]["workflow_call"]["inputs"]["catalogue"]["default"])
+for path in (".github/workflows/tests.yml", ".github/workflows/nightly.yml"):
+    for job, spec in yaml.safe_load(open(path))["jobs"].items():
+        dbs = (spec.get("with") or {}).get("databases")
+        if not dbs:
+            continue
+        unknown = [d for d in json.loads(dbs) if d not in catalogue]
+        if unknown:
+            print(f"bad\t{path} {job}: unknown engine names {unknown}")
+        else:
+            print(f"ok\t{path} {job}: every engine is in the catalogue")
+print("done\tcallers checked")
+' 2>&1)
+$checked || fail "the CI callers' engine-name check didn't run to the end (see above)"
 
 # ── the per-worker grant is wired in ─────────────────────────────────────
 
@@ -113,9 +145,17 @@ else
     fail "no grant on marque_test_% in docker/mysql-init/ — workers will hit ERROR 1044"
 fi
 
-for svc in mysql mariadb; do
-    if docker compose -f "$COMPOSE" config --format json 2>/dev/null \
-        | python3 -c "
+mysql_family_services() {
+    compose_json | python3 -c '
+import json, sys
+for name, svc in json.load(sys.stdin)["services"].items():
+    if svc.get("image", "").split(":")[0] in ("mysql", "mariadb"):
+        print(name)
+'
+}
+
+for svc in $(mysql_family_services); do
+    if compose_json | python3 -c "
 import json, sys
 cfg = json.load(sys.stdin)
 vols = cfg['services'][sys.argv[1]].get('volumes', [])
@@ -133,12 +173,9 @@ printf '\n\033[1mPorts agree with tools/test-engines\033[0m\n'
 
 # What compose publishes on the host side, per service.
 published_port() {
-    docker compose -f "$COMPOSE" config --format json 2>/dev/null \
-        | python3 -c "
+    compose_json | python3 -c "
 import json, sys
-svc = sys.argv[1]
-cfg = json.load(sys.stdin)
-ports = cfg['services'][svc].get('ports', [])
+ports = json.load(sys.stdin)['services'][sys.argv[1]].get('ports', [])
 print(ports[0]['published'] if ports else '')
 " "$1" 2>/dev/null
 }
@@ -148,21 +185,30 @@ runner_port() {
     bash -c "source <(sed -n '/^declare -A ENGINE_PORT/,/^)/p' tools/test-engines); echo \${ENGINE_PORT[$1]:-}" 2>/dev/null
 }
 
-for engine in mysql mariadb pgsql pgsql16; do
-    service="$engine"
-    [[ "$engine" == pgsql ]] && service=postgres
-    [[ "$engine" == pgsql16 ]] && service=postgres16
+runner_engines() {
+    bash -c "source <(sed -n '/^declare -A ENGINE_PORT/,/^)/p' tools/test-engines); echo \${!ENGINE_PORT[@]}" 2>/dev/null
+}
 
-    want="$(published_port "$service")"
+compose_services() {
+    compose_json | python3 -c "import json, sys; print(' '.join(json.load(sys.stdin)['services']))"
+}
+
+# Service names are the runner's engine names, both ways round.
+for engine in $(runner_engines); do
+    want="$(published_port "$engine" 2>/dev/null)"
     got="$(runner_port "$engine")"
 
     if [[ -z "$want" ]]; then
-        fail "$engine: compose publishes no port for service '$service'"
+        fail "$engine: the runner knows it, but compose has no service of that name publishing a port"
     elif [[ "$want" == "$got" ]]; then
         pass "$engine: both say $want"
     else
         fail "$engine: compose publishes $want, runner uses '${got:-unset}'"
     fi
+done
+
+for service in $(compose_services); do
+    [[ -n "$(runner_port "$service")" ]] || fail "$service: a compose service tools/test-engines has no port for"
 done
 
 # ── no collision with the system services ────────────────────────────────
@@ -173,7 +219,7 @@ printf '\n\033[1mNo collision with the system services\033[0m\n'
 # Binding those would fail to start, or worse, succeed after someone stops the
 # service and then silently test against the wrong server later.
 for port in 3306 5432; do
-    if docker compose -f "$COMPOSE" config 2>/dev/null | grep -qE "published: \"?$port\"?"; then
+    if docker compose -f "$COMPOSE" --profile ahead config 2>/dev/null | grep -qE "published: \"?$port\"?"; then
         fail "compose claims $port, which a system service already holds"
     else
         pass "compose leaves $port to the system service"
@@ -184,8 +230,8 @@ done
 
 printf '\n\033[1mHealth checks\033[0m\n'
 
-for service in mysql mariadb postgres postgres16; do
-    if docker compose -f "$COMPOSE" config --format json 2>/dev/null \
+for service in $(compose_services); do
+    if compose_json \
         | python3 -c "
 import json, sys
 cfg = json.load(sys.stdin)

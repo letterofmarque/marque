@@ -25,7 +25,7 @@ bloodhound and guise.
 - PHP 8.3+
 - Laravel 13+
 - [marque/trove](https://packagist.org/packages/marque/trove)
-- MySQL, MariaDB, PostgreSQL, or SQLite 3.33 or later.
+- MySQL 8.4 (8.0 is deprecated), MariaDB 10.11 or 11.8, PostgreSQL 15 to 18, or SQLite 3.33 or later. The suite's [supported database versions](../../VERSIONING.md#which-database-versions-are-supported) apply.
 
 ### Redis
 
@@ -99,8 +99,8 @@ Bloodhound runs on MySQL, MariaDB, PostgreSQL and SQLite. The aggregator's batch
 writes are spelled for those four (`UPDATE ... JOIN` on MySQL and MariaDB,
 `UPDATE ... FROM` on the others) and refuse any other driver. SQLite needs 3.33 or later
 for `UPDATE ... FROM`; below it you get a SQL syntax error from the aggregator, not a
-clear refusal, so check `sqlite3 --version` before upgrading. The suite is tested on MySQL 8.0, MariaDB 11,
-PostgreSQL 17 and SQLite.
+clear refusal, so check `sqlite3 --version` before upgrading. The suite is tested on MySQL 8.0
+and 8.4, MariaDB 10.11 and 11.8, PostgreSQL 15 to 18, and SQLite.
 
 ## Installation
 
