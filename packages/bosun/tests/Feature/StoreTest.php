@@ -20,6 +20,10 @@ describe('the binding', function () {
 
 describe('what is stored', function () {
     it('keeps every field a package records', function () {
+        // One reading of the clock: comparing against a second now() fails
+        // whenever a second ticks over between the two (CI, 2026-11-29).
+        $at = now()->subHour();
+
         app(StaffActionsInterface::class)->record(new StaffAction(
             actorId: 7,
             action: 'usarrs.user.role_changed',
@@ -27,7 +31,7 @@ describe('what is stored', function () {
             subjectId: 42,
             reason: 'Good reports',
             changes: ['role' => ['from' => 'user', 'to' => 'moderator']],
-            at: now()->subHour(),
+            at: $at,
         ));
 
         $entry = StaffActionEntry::query()->sole();
@@ -40,7 +44,7 @@ describe('what is stored', function () {
             ->and($entry->reason)->toBe('Good reports')
             // toEqual: MySQL's JSON type reorders keys, and from/to are read by name.
             ->and($entry->changes)->toEqual(['role' => ['from' => 'user', 'to' => 'moderator']])
-            ->and($entry->created_at->toDateTimeString())->toBe(now()->subHour()->toDateTimeString());
+            ->and($entry->created_at->toDateTimeString())->toBe($at->toDateTimeString());
     });
 
     it('stores a usarrs ban, end to end', function () {
