@@ -27,12 +27,27 @@ jobs:
   # Every supported database version on 8.5, what production runs, at both
   # ends of the dependency ranges: the release gate's two ends of each engine
   # plus the middle of PostgreSQL's range (16, 17).
-  engines:
-    name: Engines
+  #
+  # Two callers, one per dependency end, because GitHub refuses a matrix of
+  # more than 256 jobs and refuses it silently: the caller never starts, the
+  # run goes red with every job it did start green. 9 databases x 2 ends x 15
+  # packages is 270, and from 2026-11-29 to 12-02 the nightly ran no real
+  # engine at all. Each half is 135; keep each caller's
+  # databases x dependency-versions x php-versions x packages under 256.
+  engines-highest:
+    name: Engines (highest)
     uses: ./.github/workflows/test-run.yml
     with:
       databases: '["sqlite", "mysql80", "mysql", "mariadb1011", "mariadb", "pgsql15", "pgsql16", "pgsql17", "pgsql"]'
-      dependency-versions: '["highest", "lowest"]'
+      dependency-versions: '["highest"]'
+      php-versions: '["8.5"]'
+
+  engines-lowest:
+    name: Engines (lowest)
+    uses: ./.github/workflows/test-run.yml
+    with:
+      databases: '["sqlite", "mysql80", "mysql", "mariadb1011", "mariadb", "pgsql15", "pgsql16", "pgsql17", "pgsql"]'
+      dependency-versions: '["lowest"]'
       php-versions: '["8.5"]'
 
   # The next LTS/major of each engine, as an early warning that never blocks a
