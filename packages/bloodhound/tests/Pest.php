@@ -56,7 +56,7 @@ pest()->extend(RatioModeSeedtimeTestCase::class)->in('StatsSeedtime');
 // Job #193: tests outside the per-test transaction: ones that migrate the
 // schema themselves (DDL commits on MySQL), and ones that hold a lock from a
 // second connection (which sees only committed rows).
-pest()->extend(OutsideTransactionTestCase::class)->in('UpgradePath', 'Concurrency');
+pest()->extend(OutsideTransactionTestCase::class)->in('UpgradePath', 'Concurrency', 'Benchmark');
 
 /**
  * Spec #119: the tracker stats contract reports what is stored, in every

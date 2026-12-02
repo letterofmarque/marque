@@ -1418,6 +1418,14 @@ php artisan bloodhound:prune-announce-log
 
 It no-ops when no retention is configured, and reports what it did either way.
 
+**How big it gets, to choose a window.** Every announce writes one row, about 470 bytes
+with its indexes on MySQL 8.4. A tracker's rows per day are its announces per second ×
+86,400. Measured on a swarm shaped like a real one (4,300 torrents, 8,500 peers, 97% seeds,
+some clients re-announcing every 10 minutes): 6.4 announces a second, about 555,000 rows
+and 260 MB a day, or roughly 95 GB a year kept forever. At that size 30 days is about 8 GB
+and 90 days about 23 GB. The benchmark that measured it is
+`tests/Benchmark/AnnounceLoadTest.php` (see its header to run it against your own shape).
+
 **Only rows the aggregator has folded are pruned.** A row still waiting is credit not yet
 in the totals, so it is kept whatever its age, and the command says how many it withheld.
 
