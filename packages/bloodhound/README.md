@@ -1500,18 +1500,18 @@ hour and one a day, in `tracker_traffic`.
 
 | Figure | What it counts |
 |---|---|
-| announces, scrapes | Every request to the announce and scrape URLs, answered or refused |
+| announces, scrapes | Every request to the announce and scrape URLs, answered or refused (except a malformed key on an endpoint with `malformed_key` set to `not_found`, which the router answers 404 before bloodhound sees it) |
 | completions | Completions the ledger counted (where `times_completed` moves), so a client re-sending `completed` counts once |
 | refused, by code | Refusals, by a fixed code (below), never by message |
 | addresses, members | Distinct addresses and members whose announce was **answered** |
 | busiest minute | The minute with the most announces, and the busiest minute for scrapes |
-| peers, seeders, leechers, torrents | The swarm at the end of the hour, as `sync-swarm-counts` left it |
+| peers, seeders, leechers, active torrents | The swarm at the end of the hour, as `sync-swarm-counts` left it (active torrents have at least one peer). A day row keeps its hours' highest |
 
 **Reading them.** `php artisan bloodhound:stats` prints this hour so far, then the
 last 24 hours and 14 days (`--hours=`, `--days=`), with per-second rates, the busiest
 minute and hour, the most peers and refusals by code; `--json` for scripts. If
-[marque/skipper](../skipper) is installed, its **Traffic** screen (`/admin/traffic`,
-admins and up) shows the same figures. Bloodhound itself carries no UI, so an API-only
+[marque/skipper](../skipper) 1.2 or later is installed, its **Traffic** screen
+(`/admin/traffic` under skipper's default prefix, admins and up) shows the same figures. Bloodhound itself carries no UI, so an API-only
 tracker installs none. Anything else should read them through
 `Marque\Bloodhound\Services\TrafficReport`, not the table.
 
@@ -1521,7 +1521,8 @@ the rates are per second, so a spike shows as a spike: 410 announces in one minu
 
 **How it counts.** In Redis, after the response has been sent (the middleware's
 `terminate()`, which under PHP-FPM runs after `fastcgi_finish_request`), so the client
-never waits on it. One pipelined round trip per request. Measured with the load
+never waits on it. One pipelined round trip per request. A completion adds one more,
+written during the announce, where the ledger counts it. Measured with the load
 benchmark (TYT's traffic shape, MySQL 8.4, PHP 8.5, one process, three runs each way),
 counting cost 4.8% of throughput (314 to 299 announces a second, still 46 times that
 tracker's load) and about 0.15 ms of worker time per request, plus ~100 KB of Redis an
@@ -1552,7 +1553,7 @@ deletes older rows. This is independent of `announce_log.retention_days`.
 
 | Code | Refused because |
 |---|---|
-| `browser` | It came from a browser, not a BitTorrent client (threepio's `BlockBrowsers`: a browser user agent, or a cookie or language header) |
+| `browser` | It came from a browser, not a BitTorrent client (threepio's `BlockBrowsers`: a browser user agent, or a `Cookie`, `Accept-Language` or `Accept-Charset` header) |
 | `invalid_key` | The key is missing or doesn't match the endpoint's pattern |
 | `unknown_key` | No member has that key |
 | `account_disabled` | The member is disabled, banned or pending |
@@ -1594,6 +1595,13 @@ deletes older rows. This is independent of `announce_log.retention_days`.
 | `bloodhound:seedbox` | — | `list` (`--status=`), `approve` or `revoke` a seedbox (`--by=`) |
 | `bloodhound:backfill-ledger` | — | Once, after upgrading from 7.x: credits pre-8.0 history its time and stopped bytes |
 | `bloodhound:record-pruned-history` | — | Once, if needed: accounts for rows a pre-8.0 prune deleted without carrying them |
+
+## Upgrading to 11.4
+
+Run `php artisan migrate`: it creates `tracker_traffic`. Without it the hourly
+`bloodhound:fold-traffic` fails every run, though counting itself (in Redis) and the
+tracker are unaffected. Counting is on by default; `BLOODHOUND_TRAFFIC=false` turns it
+off. See [Traffic figures](#traffic-figures).
 
 ## Upgrading to 11.2
 

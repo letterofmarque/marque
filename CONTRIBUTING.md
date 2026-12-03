@@ -126,7 +126,7 @@ Those are generated mirrors — issues and pull requests are turned off on all o
 
 - PHP 8.3+ (8.3 to 8.5 are supported and tested; the real databases run on 8.5)
 - Composer
-- Redis (for the bloodhound, hound and threepio tests)
+- Redis (for the bloodhound, hound, threepio and skipper tests)
 - Optionally MySQL, MariaDB and/or PostgreSQL — see [Testing](#testing)
 
 **PHP 8.3 is the floor deliberately**, matching Laravel 13's own. One consequence worth

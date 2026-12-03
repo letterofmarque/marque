@@ -11,11 +11,15 @@ follows the suite's [VERSIONING.md](../../VERSIONING.md). This changelog starts
 
 > The tracker keeps its own traffic figures: announces, scrapes, completions, refusals by code, distinct addresses and members and the busiest minute, an hour and a day at a time, read with bloodhound:stats.
 
+**Upgrading:** run `php artisan migrate`, which creates `tracker_traffic`; without it the
+hourly `bloodhound:fold-traffic` fails.
+
 ### Added
 
 - **Traffic figures** (Job #394). Every announce and scrape is counted in Redis after
   its response has gone (the new `RecordTraffic` middleware on the tracker routes, one
-  pipelined round trip), by UTC hour and minute: refusals by a fixed code, completions
+  pipelined round trip; a completion adds one more, during the announce), by UTC hour
+  and minute: refusals by a fixed code, completions
   where `times_completed` moves, and distinct addresses and members of answered
   announces (HyperLogLog, 0.81% standard error). See the README's
   [Traffic figures](README.md#traffic-figures).

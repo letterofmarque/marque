@@ -43,8 +43,9 @@ check:**
   eviction policy is still checked). A public tracker (hound) is not held to this.
 - **SQLite 3.33 or later**, if you run on SQLite: the aggregator's batched writes use
   `UPDATE ... FROM`, and an older SQLite fails with a syntax error rather than a clear
-  refusal. On MySQL, MariaDB and PostgreSQL bloodhound needs nothing beyond Laravel 13's
-  own minimums.
+  refusal. On MySQL, MariaDB and PostgreSQL the supported versions are MySQL 8.4 (8.0
+  deprecated), MariaDB 10.11 or 11.8, and PostgreSQL 15 to 18: see
+  [VERSIONING.md](../VERSIONING.md#which-database-versions-are-supported).
 
 ## Releases
 
