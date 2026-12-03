@@ -30,6 +30,7 @@ use Marque\Bloodhound\Console\Commands\RebuildTotals;
 use Marque\Bloodhound\Console\Commands\ReconcileLedger;
 use Marque\Bloodhound\Console\Commands\RecordPrunedHistory;
 use Marque\Bloodhound\Console\Commands\SyncSwarmCounts;
+use Marque\Bloodhound\Console\Commands\TrafficStats;
 use Marque\Bloodhound\Contracts\AnnounceLogServiceInterface;
 use Marque\Bloodhound\Contracts\LocationJudge;
 use Marque\Bloodhound\Contracts\SeedboxRegistry;
@@ -396,6 +397,7 @@ class BloodhoundServiceProvider extends ServiceProvider
             RecordPrunedHistory::class,
             ReconcileLedger::class,
             SyncSwarmCounts::class,
+            TrafficStats::class,
         ]);
 
         // Every minute. This is the fallback that makes the queue optional
