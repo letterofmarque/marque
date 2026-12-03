@@ -282,6 +282,36 @@ driver_for() {
     esac
 }
 
+# The engine's SQL client: the host's if it has one, otherwise the one inside
+# the engine's own container, through docker compose, which a real-engine run
+# needs anyway. A host without postgresql-client (tyrionjr's system PostgreSQL
+# was purged on 2026-12-01, taking psql with it) used to report a healthy
+# container as "not reachable" and skip the engine.
+#
+# Inside a container the server is on its default port. MariaDB 11's image has
+# no `mysql` binary, only `mariadb`.
+my_client() {
+    local engine="$1"; shift
+    if command -v mysql >/dev/null 2>&1; then
+        mysql -h127.0.0.1 -P"${ENGINE_PORT[$engine]}" -umarque -pmarque "$@"
+    else
+        local bin=mysql
+        [[ "$(driver_for "$engine")" == mariadb ]] && bin=mariadb
+        docker compose -f "$ROOT/docker-compose.yml" exec -T "${ENGINE_SERVICE[$engine]}" \
+            "$bin" -h127.0.0.1 -umarque -pmarque "$@"
+    fi
+}
+
+pg_client() {
+    local engine="$1"; shift
+    if command -v psql >/dev/null 2>&1; then
+        PGPASSWORD=marque psql -h 127.0.0.1 -p "${ENGINE_PORT[$engine]}" -U marque -d postgres "$@"
+    else
+        docker compose -f "$ROOT/docker-compose.yml" exec -T -e PGPASSWORD=marque "${ENGINE_SERVICE[$engine]}" \
+            psql -h 127.0.0.1 -U marque -d postgres "$@"
+    fi
+}
+
 # The database a given worker owns on a given engine. SQLite workers get
 # :memory: from the package TestCase and never collide, so they need no name.
 worker_db() {
@@ -321,10 +351,10 @@ reset_db() {
     case "$(driver_for "$engine")" in
         sqlite) return 0 ;;
         mysql|mariadb)
-                 err=$(mysql -h127.0.0.1 -P"${ENGINE_PORT[$engine]}" -umarque -pmarque \
+                 err=$(my_client "$engine" \
                    -e "DROP DATABASE IF EXISTS \`$db\`; CREATE DATABASE \`$db\`;" 2>&1) ;;
         pgsql)
-                 err=$(PGPASSWORD=marque psql -h 127.0.0.1 -p "${ENGINE_PORT[$engine]}" -U marque -d postgres -q \
+                 err=$(pg_client "$engine" -q \
                    -c "DROP DATABASE IF EXISTS \"$db\"" \
                    -c "CREATE DATABASE \"$db\"" 2>&1) ;;
     esac
@@ -346,10 +376,10 @@ drop_db() {
     case "$(driver_for "$engine")" in
         sqlite) return 0 ;;
         mysql|mariadb)
-            mysql -h127.0.0.1 -P"${ENGINE_PORT[$engine]}" -umarque -pmarque \
+            my_client "$engine" \
                 -e "DROP DATABASE IF EXISTS \`$db\`;" >/dev/null 2>&1 ;;
         pgsql)
-            PGPASSWORD=marque psql -h 127.0.0.1 -p "${ENGINE_PORT[$engine]}" -U marque -d postgres -q \
+            pg_client "$engine" -q \
                 -c "DROP DATABASE IF EXISTS \"$db\"" >/dev/null 2>&1 ;;
     esac
     return 0
@@ -361,10 +391,9 @@ check_engine() {
     case "$(driver_for "$1")" in
         sqlite) return 0 ;;
         mysql|mariadb)
-            mysql -h127.0.0.1 -P"${ENGINE_PORT[$1]}" -umarque -pmarque -e 'SELECT 1' >/dev/null 2>&1 ;;
+            my_client "$1" -e 'SELECT 1' >/dev/null 2>&1 ;;
         pgsql)
-            PGPASSWORD=marque psql -h 127.0.0.1 -p "${ENGINE_PORT[$1]}" -U marque -d postgres \
-                -c 'SELECT 1' >/dev/null 2>&1 ;;
+            pg_client "$1" -c 'SELECT 1' >/dev/null 2>&1 ;;
     esac
 }
 
@@ -378,7 +407,7 @@ check_worker_grant() {
         sqlite|pgsql) return 0 ;;
     esac
 
-    err=$(mysql -h127.0.0.1 -P"${ENGINE_PORT[$engine]}" -umarque -pmarque \
+    err=$(my_client "$engine" \
         -e "CREATE DATABASE IF NOT EXISTS \`$probe\`; DROP DATABASE \`$probe\`;" 2>&1)
 
     if grep -qiE 'error|denied' <<<"$err"; then
