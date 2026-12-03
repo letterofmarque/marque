@@ -7,7 +7,7 @@ follows the suite's [VERSIONING.md](../../VERSIONING.md). This changelog starts
 2026-08-26 — earlier releases aren't backfilled; see `git log` or
 [docs/upgrading.md](../../docs/upgrading.md) for the story up to this point.
 
-## [Unreleased]
+## [11.4.0] — 2026-12-03
 
 > The tracker keeps its own traffic figures: announces, scrapes, completions, refusals by code, distinct addresses and members and the busiest minute, an hour and a day at a time, read with bloodhound:stats.
 

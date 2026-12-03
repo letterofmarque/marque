@@ -5,7 +5,7 @@ All notable changes to `marque/skipper` are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Versioning
 follows the suite's [VERSIONING.md](../../VERSIONING.md).
 
-## [Unreleased]
+## [1.2.0] — 2026-12-03
 
 > A Traffic screen shows bloodhound's traffic figures in the admin panel, when bloodhound is installed.
 
