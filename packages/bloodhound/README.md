@@ -1552,6 +1552,7 @@ deletes older rows. This is independent of `announce_log.retention_days`.
 
 | Code | Refused because |
 |---|---|
+| `browser` | It came from a browser, not a BitTorrent client (threepio's `BlockBrowsers`: a browser user agent, or a cookie or language header) |
 | `invalid_key` | The key is missing or doesn't match the endpoint's pattern |
 | `unknown_key` | No member has that key |
 | `account_disabled` | The member is disabled, banned or pending |

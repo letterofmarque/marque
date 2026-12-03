@@ -6,8 +6,8 @@ use Illuminate\Support\Facades\Route;
 use Marque\Bloodhound\Http\Controllers\AnnounceController;
 use Marque\Bloodhound\Http\Controllers\ScrapeController;
 use Marque\Bloodhound\Http\Middleware\RecordTraffic;
+use Marque\Bloodhound\Http\Middleware\RefuseBrowsers;
 use Marque\Bloodhound\Support\AnnounceRouting;
-use Marque\Threepio\Http\Middleware\BlockBrowsers;
 
 /*
 |--------------------------------------------------------------------------
@@ -41,7 +41,7 @@ foreach (AnnounceRouting::endpoints() as $endpoint) {
     // takes only the ones Laravel knows ('excluded_middleware' is what
     // withoutMiddleware() sets).
     Route::group([
-        'middleware' => [BlockBrowsers::class, RecordTraffic::class],
+        'middleware' => [RefuseBrowsers::class, RecordTraffic::class],
         'excluded_middleware' => ['web', 'auth', 'csrf'],
         AnnounceRouting::ACTION => $endpoint->name,
     ], function () use ($endpoint, $names) {

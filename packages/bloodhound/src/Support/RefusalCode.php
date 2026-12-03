@@ -18,6 +18,7 @@ namespace Marque\Bloodhound\Support;
  */
 enum RefusalCode: string
 {
+    case Browser = 'browser';
     case InvalidKey = 'invalid_key';
     case UnknownKey = 'unknown_key';
     case AccountDisabled = 'account_disabled';

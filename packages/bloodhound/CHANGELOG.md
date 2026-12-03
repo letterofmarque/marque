@@ -35,6 +35,9 @@ follows the suite's [VERSIONING.md](../../VERSIONING.md). This changelog starts
 
 - Every refusal goes through `Marque\Bloodhound\Support\Refuse::with()`, which tags its
   `RefusalCode` for the figures. The messages clients see are unchanged.
+- The tracker routes run threepio's `BlockBrowsers` through bloodhound's new
+  `RefuseBrowsers`, so a browser or crawler turned away is counted as `browser`.
+  `withoutMiddleware(BlockBrowsers::class)` in your own tests still turns the check off.
 
 ## [11.3.0] — 2026-11-08
 

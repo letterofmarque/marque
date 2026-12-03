@@ -7,11 +7,14 @@ declare(strict_types=1);
 // counted in Redis, in its UTC hour and minute, with refusals by code and
 // distinct addresses and members of answered announces.
 
+use Illuminate\Http\Request;
 use Illuminate\Redis\Connections\Connection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Testing\TestResponse;
+use Marque\Bloodhound\Http\Middleware\RefuseBrowsers;
 use Marque\Bloodhound\Services\TrafficRecorder;
+use Marque\Bloodhound\Support\Refuse;
 use Marque\Bloodhound\Tests\TestUser;
 use Marque\Trove\Models\Torrent;
 
@@ -247,4 +250,48 @@ it('never refuses from bloodhound without a code', function () {
     }
 
     expect($offenders)->toBe([]);
+});
+
+// Found by the independent check: threepio's BlockBrowsers refused a browser
+// without a code, so every browser or crawler on an announce URL counted as
+// unclassified. These requests keep BlockBrowsers on; trackerRequest() and
+// trafficAnnounce() turn it off.
+it('counts a browser turned away at the door as browser, not unclassified', function (array $headers) {
+    $this->withHeaders($headers)->get('/announce/aaaabbbbccccddddeeeeffffgggghhhh')->assertOk();
+    $this->withHeaders($headers)->get('/scrape/aaaabbbbccccddddeeeeffffgggghhhh')->assertOk();
+
+    expect(trafficHour($this))->toMatchArray([
+        'announces' => 1,
+        'scrapes' => 1,
+        'refusals' => ['browser' => 2],
+    ]);
+})->with([
+    'browser user agent' => [['User-Agent' => 'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0']],
+    'cookie header' => [['User-Agent' => 'qBittorrent/4.5.0', 'Cookie' => 'session=x']],
+]);
+
+it('lets a real client past the browser check without a refusal code', function () {
+    // Built by hand: the HTTP test client always sends Accept-Language and
+    // Accept-Charset, which BlockBrowsers refuses, so it can't stand in for a
+    // BitTorrent client here.
+    $request = new Request(server: ['HTTP_USER_AGENT' => 'qBittorrent/4.5.0', 'REQUEST_URI' => '/announce/x']);
+    $passed = false;
+
+    app(RefuseBrowsers::class)->handle($request, function () use (&$passed) {
+        $passed = true;
+
+        return response('answered');
+    });
+
+    expect($passed)->toBeTrue()
+        ->and(Refuse::codeOf($request))->toBeNull();
+});
+
+it('counts a client past the per-torrent client limit as client_limit', function () {
+    config(['bloodhound.anti_cheat.enabled' => true, 'bloodhound.anti_cheat.max_clients_per_torrent' => 1]);
+
+    trafficAnnounce($this)->assertOk();
+    trafficAnnounce($this, ['peer_id' => '-qB4210-bbbbbbbbbbbb'])->assertOk();
+
+    expect(trafficHour($this)['refusals'])->toBe(['client_limit' => 1]);
 });
