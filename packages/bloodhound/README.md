@@ -1178,6 +1178,20 @@ BLOODHOUND_ANNOUNCE_LOG_RETENTION_DAYS=90
 
 See [The ledger](#the-ledger).
 
+### Traffic
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `traffic.enabled` | `true` | Count announces and scrapes for the traffic figures |
+| `traffic.retention_days` | `null` | Days to keep traffic rows (null = forever) |
+
+```env
+BLOODHOUND_TRAFFIC=true
+BLOODHOUND_TRAFFIC_RETENTION_DAYS=
+```
+
+See [Traffic figures](#traffic-figures).
+
 ### Removed in 8.0
 
 | Removed key | What happens if your config still has it | Use instead |
@@ -1477,6 +1491,84 @@ Bloodhound ships no UI for this. Browsing the log is left to your application.
 
 This is a Bloodhound feature and has no equivalent in [marque/hound](https://packagist.org/packages/marque/hound). Public trackers are deliberately anonymous - `hound` records no user against an announce at all - so ratio verification and cheat investigation aren't concepts that apply there.
 
+## Traffic figures
+
+Bloodhound keeps its own figures for the tracker's load, so you know how busy it is
+without reading a web server log or another tracker's stats page. Every announce and
+scrape is counted as it arrives, and an hourly job folds the counts into one row an
+hour and one a day, in `tracker_traffic`.
+
+| Figure | What it counts |
+|---|---|
+| announces, scrapes | Every request to the announce and scrape URLs, answered or refused |
+| completions | Completions the ledger counted (where `times_completed` moves), so a client re-sending `completed` counts once |
+| refused, by code | Refusals, by a fixed code (below), never by message |
+| addresses, members | Distinct addresses and members whose announce was **answered** |
+| busiest minute | The minute with the most announces, and the busiest minute for scrapes |
+| peers, seeders, leechers, torrents | The swarm at the end of the hour, as `sync-swarm-counts` left it |
+
+**Reading them.** `php artisan bloodhound:stats` prints this hour so far, then the
+last 24 hours and 14 days (`--hours=`, `--days=`), with per-second rates, the busiest
+minute and hour, the most peers and refusals by code; `--json` for scripts. If
+[marque/skipper](../skipper) is installed, its **Traffic** screen (`/admin/traffic`,
+admins and up) shows the same figures. Bloodhound itself carries no UI, so an API-only
+tracker installs none. Anything else should read them through
+`Marque\Bloodhound\Services\TrafficReport`, not the table.
+
+**Peaks, not only averages.** The busiest minute is kept for every hour and day, and
+the rates are per second, so a spike shows as a spike: 410 announces in one minute is
+6.8/s even in an hour that averaged 6.4.
+
+**How it counts.** In Redis, after the response has been sent (the middleware's
+`terminate()`, which under PHP-FPM runs after `fastcgi_finish_request`), so the client
+never waits on it. One pipelined round trip per request. Measured with the load
+benchmark (TYT's traffic shape, MySQL 8.4, PHP 8.5, one process, three runs each way),
+counting cost 4.8% of throughput (314 to 299 announces a second, still 46 times that
+tracker's load) and about 0.15 ms of worker time per request, plus ~100 KB of Redis an
+hour. Buckets are UTC hours,
+minutes and days, whatever `app.timezone` is, so a daylight-saving change can't fold
+two hours into one; times are shown in `app.timezone`, and a day is a UTC day labelled
+with its local start. The counters live three days. A Redis error loses the figure,
+never the announce, and is reported once per process.
+
+**Distinct counts are estimates.** Addresses and members are counted with a
+HyperLogLog: 12 KB per counter whatever the swarm's size, with a standard error of
+0.81%. A day's distinct count has its own counter, because hourly ones can't be added
+up (a member seen in two hours would count twice).
+
+**The hourly fold.** `bloodhound:fold-traffic` runs hourly, straight after
+`sync-swarm-counts`. It rewrites rows rather than adding to them, so running it twice
+is harmless, and it catches up on any hour of the last 48 whose counters are still in
+Redis. The hour just ended is written even when it was silent: zero is a figure, not a
+gap. The swarm is recorded only for the hour just ended; an hour folded late has no
+swarm figures rather than today's. Several web servers on one Redis share the
+counters, so the figures are the tracker's, not one server's.
+
+**How long they're kept.** Forever, by default: a row is about 250 bytes, so a year
+of hourly and daily rows is about 2 MB. Set `traffic.retention_days` and the fold
+deletes older rows. This is independent of `announce_log.retention_days`.
+
+### Refusal codes
+
+| Code | Refused because |
+|---|---|
+| `invalid_key` | The key is missing or doesn't match the endpoint's pattern |
+| `unknown_key` | No member has that key |
+| `account_disabled` | The member is disabled, banned or pending |
+| `bad_request` | A required parameter is missing, or the port, info_hash, peer_id or address is invalid |
+| `unregistered_torrent` | No torrent has that info_hash |
+| `banned_torrent` | The torrent's `banned` attribute is true. No Marque migration creates that column yet, so this only happens if your app adds it |
+| `storage_not_durable` | Redis isn't durable in production (see [Redis](#redis)) |
+| `client_not_allowed` | Client validation refused the client |
+| `peer_busy` | Another announce from the same client is still being handled |
+| `peer_id_clash` | Another member is using this peer_id in the swarm |
+| `ratio_paused` | Ratio enforcement has paused the member's downloading |
+| `too_frequent` | Inside `anti_cheat.min_announce_gap` |
+| `port_blacklisted` | The port is in `threepio.blacklisted_ports` |
+| `location` | A location limit refused the address |
+| `client_limit` | `anti_cheat.max_clients_per_torrent` reached |
+| `unclassified` | Should never appear: a refusal without a code. Report it as a bug |
+
 ## Commands
 
 | Command | Scheduled | Does |
@@ -1486,9 +1578,11 @@ This is a Bloodhound feature and has no equivalent in [marque/hound](https://pac
 | `bloodhound:detect-location-sharing` | Daily | Reports two patterns of one account used from more than one place; `--hours=` (24), `--link-days=` (7) |
 | `bloodhound:prune-announce-log` | Daily | Deletes rows past `retention_days`, carrying what they credited |
 | `bloodhound:sync-swarm-counts` | Hourly | Sweeps expired peers, keeping their baselines; settles swarm counts |
+| `bloodhound:fold-traffic` | Hourly, after sync-swarm-counts | Folds the traffic counters into hourly and daily rows; catches up 48 hours |
 | `bloodhound:enforce-hit-and-run` | Hourly | Applies hit-and-run: pre-warns, strikes, clears strikes once seeded |
 | `bloodhound:enforce-ratio` | Hourly | Decides each member's standing from both rules: starts watches, restricts, restores |
 | `bloodhound:standing` | — | `show`, `exempt` (`--reason=`, `--by=`) or `unexempt` (`--by=`) a member |
+| `bloodhound:stats` | — | The traffic figures: this hour, recent hours and days, peaks, refusals; `--hours=`, `--days=`, `--json` |
 | `bloodhound:check-redis` | — | Checks AOF and the eviction policy; `--recover` opens a recovery window |
 | `bloodhound:issue-keys` | — | Issues a key to every verified user without one, after an import; `--dry-run` |
 | `bloodhound:audit-ledger` | — | Checks every row's arithmetic and every peer's chain |

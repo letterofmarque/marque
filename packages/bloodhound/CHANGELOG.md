@@ -7,6 +7,35 @@ follows the suite's [VERSIONING.md](../../VERSIONING.md). This changelog starts
 2026-08-26 — earlier releases aren't backfilled; see `git log` or
 [docs/upgrading.md](../../docs/upgrading.md) for the story up to this point.
 
+## [Unreleased]
+
+> The tracker keeps its own traffic figures: announces, scrapes, completions, refusals by code, distinct addresses and members and the busiest minute, an hour and a day at a time, read with bloodhound:stats.
+
+### Added
+
+- **Traffic figures** (Job #394). Every announce and scrape is counted in Redis after
+  its response has gone (the new `RecordTraffic` middleware on the tracker routes, one
+  pipelined round trip), by UTC hour and minute: refusals by a fixed code, completions
+  where `times_completed` moves, and distinct addresses and members of answered
+  announces (HyperLogLog, 0.81% standard error). See the README's
+  [Traffic figures](README.md#traffic-figures).
+- **`tracker_traffic`**, one row an hour and one a day, and **`bloodhound:fold-traffic`**,
+  scheduled hourly after `sync-swarm-counts`, which writes them: it rewrites rather
+  than adds, catches up 48 hours, writes a silent hour as zeros, and records the swarm
+  only for the hour just ended. Kept forever unless `traffic.retention_days` is set.
+- **`bloodhound:stats`**: this hour so far, recent hours and days with per-second
+  rates, the busiest minute and hour, the most peers and refusals by code, in
+  `app.timezone`; `--hours=`, `--days=`, `--json`.
+- **`Marque\Bloodhound\Services\TrafficReport`**, the read API for the figures.
+  marque/skipper 1.2's Traffic screen uses it.
+- Config: `traffic.enabled` (default `true`) and `traffic.retention_days` (default
+  `null`, forever).
+
+### Changed
+
+- Every refusal goes through `Marque\Bloodhound\Support\Refuse::with()`, which tags its
+  `RefusalCode` for the figures. The messages clients see are unchanged.
+
 ## [11.3.0] — 2026-11-08
 
 > A tracker can serve several announce URLs at once: its native one beside the legacy URL old .torrent files still announce to.

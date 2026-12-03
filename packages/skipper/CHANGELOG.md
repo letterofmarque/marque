@@ -5,6 +5,21 @@ All notable changes to `marque/skipper` are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Versioning
 follows the suite's [VERSIONING.md](../../VERSIONING.md).
 
+## [Unreleased]
+
+> A Traffic screen shows bloodhound's traffic figures in the admin panel, when bloodhound is installed.
+
+### Added
+
+- **Traffic** (`/admin/traffic`, admins and up; Job #394): bloodhound's traffic
+  figures, from its `TrafficReport`. This hour so far, the busiest minute and hour, the
+  most peers and refusals, then recent hours and days, refreshed every minute.
+  Registered only when marque/bloodhound is installed: bloodhound carries no UI of its
+  own, so a tracker that wants the screen installs skipper, and an API-only one installs
+  neither. The first screen skipper hosts for a package without UI.
+- `composer.json` suggests marque/bloodhound and conflicts with bloodhound below 11.4,
+  the first with `TrafficReport`.
+
 ## [1.1.1] — 2026-11-07
 
 > A crafted Livewire request can no longer rewrite the admin panel's tiles.

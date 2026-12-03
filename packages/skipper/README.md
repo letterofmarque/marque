@@ -13,8 +13,9 @@ The panel appears at `/admin`, named `admin.index`.
 
 ## The idea
 
-Skipper does not own any admin screens. Packages declare theirs against
-`marque/trove`'s `AdminScreenRegistry`, and skipper renders whatever is there.
+Skipper owns almost no admin screens. Packages declare theirs against
+`marque/trove`'s `AdminScreenRegistry`, and skipper renders whatever is there. The
+exception is packages with no UI of their own, below.
 
 That direction matters: **nothing depends on skipper.** A package registering a screen
 depends only on trove, which every Marque deployment already installs, so it behaves
@@ -75,6 +76,21 @@ path that isn't a screen can lose to the catch-all; a screen with a late route i
 linked to it and never served by skipper. The package's route is the only way to its
 screen, so the package must protect it itself; skipper's `minimumRole` check (below)
 covers only the screens skipper serves.
+
+## Screens skipper hosts
+
+A package that is purely a backend shouldn't need Livewire or deck installed to have
+an admin screen: an API-only tracker would carry a UI it never shows. So skipper hosts
+those screens itself, each registered only when its package is installed and reading
+that package's own report service. The package carries the figures; skipper carries
+the screen.
+
+| Screen | Path | Who | Appears when | Shows |
+|---|---|---|---|---|
+| Traffic | `/admin/traffic` | Admin and up | marque/bloodhound 11.4+ is installed | bloodhound's traffic figures: this hour so far, the busiest minute and hour, most peers, refusals, then recent hours and days. Refreshes every minute. The same figures `php artisan bloodhound:stats` prints |
+
+skipper only *suggests* these packages, and `conflict`s with versions whose report it
+can't read, so installing skipper never pulls in a tracker.
 
 ## Stability
 
