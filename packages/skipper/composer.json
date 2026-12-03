@@ -24,7 +24,21 @@
         },
         {
             "type": "path",
+            "url": "../threepio",
+            "options": {
+                "symlink": true
+            }
+        },
+        {
+            "type": "path",
             "url": "../deck",
+            "options": {
+                "symlink": true
+            }
+        },
+        {
+            "type": "path",
+            "url": "../bloodhound",
             "options": {
                 "symlink": true
             }
@@ -42,7 +56,14 @@
         "orchestra/testbench": "^11.0",
         "pestphp/pest": "^4.7",
         "mockery/mockery": "^1.6",
-        "laravel/pao": "^1.1"
+        "laravel/pao": "^1.1",
+        "marque/bloodhound": "^11.4"
+    },
+    "suggest": {
+        "marque/bloodhound": "Adds the Traffic admin screen: the tracker's announces, peaks and refusals over time"
+    },
+    "conflict": {
+        "marque/bloodhound": "<11.4"
     },
     "autoload": {
         "psr-4": {

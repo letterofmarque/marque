@@ -7,9 +7,13 @@ namespace Marque\Skipper;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Livewire\Livewire;
+use Marque\Bloodhound\Services\TrafficReport;
 use Marque\Skipper\Http\ScreenController;
 use Marque\Skipper\Livewire\Panel;
+use Marque\Skipper\Screens\Traffic;
 use Marque\Skipper\Support\OwnRoutes;
+use Marque\Trove\Enums\Role;
+use Marque\Trove\Registry\AdminScreen;
 use Marque\Trove\Registry\AdminScreenRegistry;
 
 /**
@@ -37,6 +41,7 @@ class SkipperServiceProvider extends ServiceProvider
             Livewire::component('skipper-panel', Panel::class);
         }
 
+        $this->registerBackendScreens();
         $this->registerScreenAliases();
 
         if ($this->app->runningInConsole()) {
@@ -48,6 +53,44 @@ class SkipperServiceProvider extends ServiceProvider
                 __DIR__.'/../resources/views' => resource_path('views/vendor/skipper'),
             ], 'skipper-views');
         }
+    }
+
+    /**
+     * Screens for packages that have no UI of their own (Job #394).
+     *
+     * bloodhound is a backend: an API-only tracker installs it with no
+     * Livewire and no deck. Its admin screen lives here instead, and is
+     * registered only when bloodhound is installed, reading bloodhound's
+     * report service. composer.json suggests bloodhound and conflicts with
+     * the versions whose report this screen can't read.
+     */
+    protected function registerBackendScreens(): void
+    {
+        if (! class_exists(Livewire::class)) {
+            return;
+        }
+
+        $registry = $this->app->make(AdminScreenRegistry::class);
+
+        if ($this->bloodhoundInstalled()) {
+            Livewire::component('skipper-traffic', Traffic::class);
+
+            $registry->register(new AdminScreen(
+                identifier: 'bloodhound-traffic',
+                label: 'Traffic',
+                component: 'skipper-traffic',
+                path: 'admin/traffic',
+                minimumRole: Role::Admin,
+                icon: 'server',
+                group: 'Tracker',
+                position: 10,
+            ));
+        }
+    }
+
+    protected function bloodhoundInstalled(): bool
+    {
+        return class_exists(TrafficReport::class);
     }
 
     /**

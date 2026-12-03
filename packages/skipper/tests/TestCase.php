@@ -8,7 +8,6 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use Livewire\LivewireServiceProvider;
 use Marque\Deck\DeckServiceProvider;
-use Marque\Skipper\SkipperServiceProvider;
 use Marque\Trove\TroveServiceProvider;
 use Orchestra\Testbench\TestCase as BaseTestCase;
 
@@ -28,7 +27,7 @@ abstract class TestCase extends BaseTestCase
             LivewireServiceProvider::class,
             TroveServiceProvider::class,
             DeckServiceProvider::class,
-            SkipperServiceProvider::class,
+            WithoutBloodhoundProvider::class,
             // After skipper, which is the order that let skipper's catch-all
             // answer a package's own route (#11108).
             OwnRouteProvider::class,
