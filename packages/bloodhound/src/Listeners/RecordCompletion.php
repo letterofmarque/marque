@@ -6,6 +6,7 @@ namespace Marque\Bloodhound\Listeners;
 
 use Marque\Bloodhound\Events\TorrentCompleted;
 use Marque\Bloodhound\Models\TorrentUser;
+use Marque\Bloodhound\Services\TrafficRecorder;
 use Marque\Trove\Models\Torrent;
 
 /**
@@ -35,6 +36,10 @@ class RecordCompletion
             Torrent::query()
                 ->whereKey($event->torrentId)
                 ->increment('times_completed');
+
+            // Counted for the traffic figures here, where the ledger counts
+            // it, so a re-sent `completed` isn't counted twice (Job #394).
+            app(TrafficRecorder::class)->completion();
         }
     }
 }

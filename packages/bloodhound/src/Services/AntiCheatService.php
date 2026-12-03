@@ -11,6 +11,7 @@ use Marque\Bloodhound\Contracts\SeedboxRegistry;
 use Marque\Bloodhound\Events\CheatDetected;
 use Marque\Bloodhound\Support\LocationQuestion;
 use Marque\Bloodhound\Support\LocationVerdict;
+use Marque\Bloodhound\Support\RefusalCode;
 use Marque\Threepio\Services\PeerService;
 use Marque\Threepio\Support\PeerLookup;
 
@@ -141,6 +142,7 @@ final class AntiCheatService
             return [
                 'passed' => false,
                 'reason' => "Port {$port} is blacklisted",
+                'code' => RefusalCode::PortBlacklisted,
             ];
         }
 
@@ -149,6 +151,7 @@ final class AntiCheatService
             return [
                 'passed' => false,
                 'reason' => 'Invalid port number',
+                'code' => RefusalCode::BadRequest,
             ];
         }
 
@@ -180,6 +183,7 @@ final class AntiCheatService
             return [
                 'passed' => false,
                 'reason' => "Announcing too frequently (wait {$minGap}s between announces)",
+                'code' => RefusalCode::TooFrequent,
             ];
         }
 
@@ -215,7 +219,7 @@ final class AntiCheatService
             $policy = (string) config('bloodhound.anti_cheat.ambiguous_locations', 'flag');
 
             if ($policy === 'refuse') {
-                return ['passed' => false, 'reason' => $verdict->reason];
+                return ['passed' => false, 'reason' => $verdict->reason, 'code' => RefusalCode::Location];
             }
 
             if ($policy !== 'allow') {
@@ -224,7 +228,7 @@ final class AntiCheatService
                     : ": a new client at another of the member's clients' address in its other family");
             }
         } elseif (! $verdict->passed()) {
-            return ['passed' => false, 'reason' => $verdict->reason];
+            return ['passed' => false, 'reason' => $verdict->reason, 'code' => RefusalCode::Location];
         }
 
         $record = $lookup->isLive() ? $lookup->baseline : null;
@@ -248,6 +252,7 @@ final class AntiCheatService
                 return [
                     'passed' => false,
                     'reason' => "Client limit reached ({$max} clients per torrent)",
+                    'code' => RefusalCode::ClientLimit,
                 ];
             }
         }

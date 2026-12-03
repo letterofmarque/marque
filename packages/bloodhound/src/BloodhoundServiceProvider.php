@@ -20,6 +20,7 @@ use Marque\Bloodhound\Console\Commands\CheckRedis;
 use Marque\Bloodhound\Console\Commands\DetectLocationSharing;
 use Marque\Bloodhound\Console\Commands\EnforceHitAndRun;
 use Marque\Bloodhound\Console\Commands\EnforceRatio;
+use Marque\Bloodhound\Console\Commands\FoldTraffic;
 use Marque\Bloodhound\Console\Commands\IssueAnnounceKeys;
 use Marque\Bloodhound\Console\Commands\ListLedgerAdjustments;
 use Marque\Bloodhound\Console\Commands\ManageSeedboxes;
@@ -49,6 +50,7 @@ use Marque\Bloodhound\Services\SeedingObligations;
 use Marque\Bloodhound\Services\TorrentFilePolicy;
 use Marque\Bloodhound\Services\TrackerSessions;
 use Marque\Bloodhound\Services\TrackerStatsService;
+use Marque\Bloodhound\Services\TrafficRecorder;
 use Marque\Bloodhound\Support\DefaultLocationJudge;
 use Marque\Bloodhound\Support\PeerIdColumn;
 use Marque\Threepio\Services\PeerService;
@@ -71,6 +73,7 @@ class BloodhoundServiceProvider extends ServiceProvider
         $this->app->singleton(ClientValidationService::class);
         $this->app->singleton(AntiCheatService::class);
         $this->app->singleton(AnnounceService::class);
+        $this->app->singleton(TrafficRecorder::class);
 
         // Bound to the interface (matching trove's TorrentServiceInterface
         // pattern) so a consumer can swap the query implementation — e.g. to
@@ -383,6 +386,7 @@ class BloodhoundServiceProvider extends ServiceProvider
             DetectLocationSharing::class,
             EnforceHitAndRun::class,
             EnforceRatio::class,
+            FoldTraffic::class,
             IssueAnnounceKeys::class,
             ListLedgerAdjustments::class,
             ManageSeedboxes::class,
@@ -407,6 +411,11 @@ class BloodhoundServiceProvider extends ServiceProvider
         // longer have. A day of that is a catalogue full of torrents claiming
         // seeders that left yesterday.
         Schedule::command('bloodhound:sync-swarm-counts')->hourly();
+
+        // Hourly, and after sync-swarm-counts: commands due in the same minute
+        // run in the order they are defined, so the swarm this records is the
+        // one just corrected (Job #394).
+        Schedule::command('bloodhound:fold-traffic')->hourly()->withoutOverlapping();
 
         // Daily. This is the mechanism that turns a wrong number from
         // permanent-and-invisible into something an operator is told about,

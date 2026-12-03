@@ -7,8 +7,11 @@ namespace Marque\Bloodhound\Services;
 use Carbon\Carbon;
 use Illuminate\Http\Response;
 use Marque\Bloodhound\Events\TorrentCompleted;
+use Marque\Bloodhound\Http\Middleware\RecordTraffic;
 use Marque\Bloodhound\Models\AnnounceLog;
 use Marque\Bloodhound\Support\PeerIdColumn;
+use Marque\Bloodhound\Support\RefusalCode;
+use Marque\Bloodhound\Support\Refuse;
 use Marque\Threepio\Enums\AnnounceEvent;
 use Marque\Threepio\Services\PeerService;
 use Marque\Threepio\Support\TrackerResponse;
@@ -63,7 +66,7 @@ final class AnnounceService
         // Redis that can forget it is refused in production, before anything
         // is read or written (Job #193).
         if (! $this->durability->allowsAnnounces()) {
-            return TrackerResponse::error('Tracker storage is not configured for durability; the operator has been notified');
+            return Refuse::with(RefusalCode::StorageNotDurable, 'Tracker storage is not configured for durability; the operator has been notified');
         }
 
         // Is anything folding the ledger into totals? Asked here because a
@@ -79,7 +82,7 @@ final class AnnounceService
             $reason = $clientCheck['reason'] ?? 'Client not allowed';
             $this->writeRefusal($announce, $reason);
 
-            return TrackerResponse::error($reason);
+            return Refuse::with(RefusalCode::ClientNotAllowed, $reason);
         }
 
         // One announce per peer at a time: two at once would both read the
@@ -95,7 +98,7 @@ final class AnnounceService
             $reason = 'Another announce from this client is still being handled; try again';
             $this->writeRefusal($announce, $reason);
 
-            return TrackerResponse::error($reason);
+            return Refuse::with(RefusalCode::PeerBusy, $reason);
         }
 
         return $response;
@@ -134,7 +137,7 @@ final class AnnounceService
             && $lookup->readAt - (int) $stored['last_action'] <= (int) config('threepio.peer_expiry', 3600)) {
             $this->writeRefusal($announce, 'Peer ID is in use by another member; restart your client');
 
-            return TrackerResponse::error('Peer ID is in use by another member; restart your client');
+            return Refuse::with(RefusalCode::PeerIdClash, 'Peer ID is in use by another member; restart your client');
         }
 
         // A member whose downloading is paused by the ratio rule may not start
@@ -147,7 +150,7 @@ final class AnnounceService
             if ($refusal !== null) {
                 $this->writeRefusal($announce, $refusal);
 
-                return TrackerResponse::error($refusal);
+                return Refuse::with(RefusalCode::RatioPaused, $refusal);
             }
         }
 
@@ -173,8 +176,15 @@ final class AnnounceService
             $reason = $antiCheatCheck['reason'] ?? 'Request rejected';
             $this->writeRefusal($announce, $reason);
 
-            return TrackerResponse::error($reason);
+            return Refuse::with($antiCheatCheck['code'] ?? RefusalCode::Unclassified, $reason);
         }
+
+        // From here the announce is answered: what the traffic figures count
+        // as an active address and member (Job #394).
+        app('request')->attributes->set(RecordTraffic::ANSWERED_BY, [
+            'ip' => $ip,
+            'member' => $user->getAuthIdentifier(),
+        ]);
 
         $credit = new AnnounceCredit($lookup, $antiCheatCheck);
 

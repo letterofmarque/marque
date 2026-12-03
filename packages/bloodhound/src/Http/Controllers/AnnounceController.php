@@ -11,6 +11,8 @@ use Illuminate\Routing\Controller;
 use Marque\Bloodhound\Services\AnnounceKeyProvisioner;
 use Marque\Bloodhound\Services\AnnounceService;
 use Marque\Bloodhound\Support\AnnounceRouting;
+use Marque\Bloodhound\Support\RefusalCode;
+use Marque\Bloodhound\Support\Refuse;
 use Marque\Threepio\Support\PeerAddresses;
 use Marque\Threepio\Support\RawQuery;
 use Marque\Threepio\Support\TrackerResponse;
@@ -49,7 +51,7 @@ class AnnounceController extends Controller
         // a bencoded failure with HTTP 200, the shape every other tracker error
         // uses — clients surface the reason rather than reporting a dead tracker.
         if ($announceKey === null || ! $endpoint->matches($announceKey)) {
-            return TrackerResponse::error('Invalid announce key');
+            return Refuse::with(RefusalCode::InvalidKey, 'Invalid announce key');
         }
 
         // The endpoint's transform finds the member if it can (and may
@@ -57,12 +59,12 @@ class AnnounceController extends Controller
         // native lookup by key. One or the other, never both (Job #109).
         $user = $endpoint->resolveUser($request) ?? $this->findUserByAnnounceKey($announceKey);
         if ($user === null) {
-            return TrackerResponse::error('Unknown announce key');
+            return Refuse::with(RefusalCode::UnknownKey, 'Unknown announce key');
         }
 
         // Check if user is enabled
         if (! $this->isUserEnabled($user)) {
-            return TrackerResponse::error('Account disabled');
+            return Refuse::with(RefusalCode::AccountDisabled, 'Account disabled');
         }
 
         // Validate required parameters
@@ -74,23 +76,23 @@ class AnnounceController extends Controller
         // Get info_hash and find torrent
         $infoHash = $this->parseInfoHash(RawQuery::of($request)->first('info_hash') ?? '');
         if ($infoHash === null) {
-            return TrackerResponse::error('Invalid info_hash');
+            return Refuse::with(RefusalCode::BadRequest, 'Invalid info_hash');
         }
 
         $torrent = Torrent::where('info_hash', $infoHash)->first();
         if ($torrent === null) {
-            return TrackerResponse::error('Torrent not registered');
+            return Refuse::with(RefusalCode::UnregisteredTorrent, 'Torrent not registered');
         }
 
         // Check if torrent is banned
         if ($torrent->banned ?? false) {
-            return TrackerResponse::error('Torrent is banned');
+            return Refuse::with(RefusalCode::BannedTorrent, 'Torrent is banned');
         }
 
         // Get peer_id
         $peerId = (string) RawQuery::of($request)->first('peer_id');
         if (strlen($peerId) !== 20) {
-            return TrackerResponse::error('Invalid peer_id length');
+            return Refuse::with(RefusalCode::BadRequest, 'Invalid peer_id length');
         }
 
         // Parse numeric parameters
@@ -105,7 +107,7 @@ class AnnounceController extends Controller
         // Get IP (use X-Forwarded-For if behind proxy, with validation)
         $ip = $this->getClientIp($request);
         if ($ip === null) {
-            return TrackerResponse::error('Invalid IP');
+            return Refuse::with(RefusalCode::BadRequest, 'Invalid IP');
         }
 
         $declined = $this->declinedFamily($ip, $torrent, $compact);
@@ -261,14 +263,14 @@ class AnnounceController extends Controller
 
         foreach ($required as $param) {
             if ($raw->first($param) === null && ! $request->has($param)) {
-                return TrackerResponse::error("Missing parameter: {$param}");
+                return Refuse::with(RefusalCode::BadRequest, "Missing parameter: {$param}");
             }
         }
 
         // Validate port
         $port = (int) $request->get('port');
         if ($port <= 0 || $port > 65535) {
-            return TrackerResponse::error('Invalid port');
+            return Refuse::with(RefusalCode::BadRequest, 'Invalid port');
         }
 
         return null;

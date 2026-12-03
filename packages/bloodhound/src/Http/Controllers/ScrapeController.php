@@ -8,6 +8,8 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Routing\Controller;
 use Marque\Bloodhound\Support\AnnounceRouting;
+use Marque\Bloodhound\Support\RefusalCode;
+use Marque\Bloodhound\Support\Refuse;
 use Marque\Threepio\Services\PeerService;
 use Marque\Threepio\Support\RawQuery;
 use Marque\Threepio\Support\TrackerResponse;
@@ -36,14 +38,14 @@ class ScrapeController extends Controller
         $announceKey = $endpoint->keyFromRequest($request, $announceKey);
 
         if ($announceKey !== null && ! $endpoint->matches($announceKey)) {
-            return TrackerResponse::error('Invalid announce key');
+            return Refuse::with(RefusalCode::InvalidKey, 'Invalid announce key');
         }
 
         // Get info_hash(es) - can be single or multiple
         $infoHashes = $this->parseInfoHashes($request);
 
         if (empty($infoHashes)) {
-            return TrackerResponse::error('Missing info_hash');
+            return Refuse::with(RefusalCode::BadRequest, 'Missing info_hash');
         }
 
         // Limit number of hashes to prevent abuse

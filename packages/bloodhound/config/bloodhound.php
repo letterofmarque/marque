@@ -531,4 +531,27 @@ return [
         'connection' => env('BLOODHOUND_ANNOUNCE_LOG_CONNECTION'),
         'retention_days' => env('BLOODHOUND_ANNOUNCE_LOG_RETENTION_DAYS'),
     ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Traffic figures
+    |--------------------------------------------------------------------------
+    |
+    | The tracker's own load, kept over time: announces, scrapes, completions,
+    | refusals by reason, distinct addresses and members, and the busiest
+    | minute, counted in Redis as requests arrive (after the response has
+    | gone) and folded into one row an hour.
+    |
+    | 'enabled' turns the counting off. It costs one Redis round trip per
+    | request, and a Redis error loses the figure, never the announce.
+    |
+    | 'retention_days' is null (keep forever): rows are small, about 2 MB a
+    | year. Set it and bloodhound:fold-traffic deletes older rows.
+    |
+    */
+
+    'traffic' => [
+        'enabled' => env('BLOODHOUND_TRAFFIC', true),
+        'retention_days' => env('BLOODHOUND_TRAFFIC_RETENTION_DAYS'),
+    ],
 ];
